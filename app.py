@@ -1,4 +1,4 @@
-import os
+﻿import os
 import sqlite3
 import logging
 from datetime import datetime
@@ -35,6 +35,13 @@ MAX_DESCRIPTION_LENGTH = 500
 STATUS_PENDING = "Pending"
 STATUS_COMPLETED = "Completed"
 VALID_STATUSES = [STATUS_PENDING, STATUS_COMPLETED]
+
+# ============ TASK PRIORITY CONSTANTS ============
+PRIORITY_LOW = "Low"
+PRIORITY_MEDIUM = "Medium"
+PRIORITY_HIGH = "High"
+VALID_PRIORITIES = [PRIORITY_LOW, PRIORITY_MEDIUM, PRIORITY_HIGH]
+DEFAULT_PRIORITY = PRIORITY_MEDIUM
 
 # ============ PAGINATION CONSTANTS ============
 DEFAULT_PAGE_SIZE = 10
@@ -73,6 +80,7 @@ def task_to_dict(task):
         "title": task["title"],
         "description": task["description"],
         "status": task["status"],
+        "priority": task["priority"],
         "created_at": task["created_at"],
         "is_completed": task["status"] == STATUS_COMPLETED
     }
@@ -119,7 +127,7 @@ def get_db_connection():
         raise
 
 def init_db():
-    """Initialize database schema."""
+    """Initialize database schema and apply pending migrations."""
     try:
         conn = get_db_connection()
         try:
@@ -129,9 +137,15 @@ def init_db():
                     title TEXT NOT NULL,
                     description TEXT,
                     status TEXT DEFAULT 'Pending',
+                    priority TEXT NOT NULL DEFAULT 'Medium',
                     created_at TEXT NOT NULL
                 )
             """)
+            # Migration for databases created before v1.1.0
+            columns = [row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()]
+            if "priority" not in columns:
+                conn.execute("ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'Medium'")
+                logger.info("Migration applied: 'priority' column added to tasks")
             conn.commit()
             logger.info("Database initialized successfully")
         finally:
@@ -189,6 +203,20 @@ def validate_status(status):
     if status not in VALID_STATUSES:
         return False, f"Invalid status. Must be one of: {', '.join(VALID_STATUSES)}"
     return True, None
+
+def validate_priority(priority):
+    """Validate task priority.
+
+    Args:
+        priority (str): Task priority string
+
+    Returns:
+        tuple: (is_valid: bool, error_message: str or None)
+    """
+    if priority not in VALID_PRIORITIES:
+        return False, f"Invalid priority. Must be one of: {', '.join(VALID_PRIORITIES)}"
+    return True, None
+
 # ============ DATABASE OPERATION FUNCTIONS ============
 def get_task_by_id(task_id):
     """Safely get a task by ID.
@@ -320,13 +348,14 @@ def get_task_stats():
             "completion_rate": 0
         }
 
-def create_task(title, description):
+def create_task(title, description, priority=DEFAULT_PRIORITY):
     """Create a new task.
-    
+
     Args:
         title (str): Task title
         description (str): Task description
-        
+        priority (str): Task priority (Low / Medium / High)
+
     Returns:
         tuple: (success: bool, task_id: int or None, message: str)
     """
@@ -335,8 +364,8 @@ def create_task(title, description):
         conn = get_db_connection()
         try:
             cursor = conn.execute(
-                "INSERT INTO tasks (title, description, created_at) VALUES (?, ?, ?)",
-                (title, description, created_at)
+                "INSERT INTO tasks (title, description, priority, created_at) VALUES (?, ?, ?, ?)",
+                (title, description, priority, created_at)
             )
             conn.commit()
             task_id = cursor.lastrowid
@@ -348,24 +377,32 @@ def create_task(title, description):
         logger.error(f"Database error while creating task: {e}")
         return False, None, "Error creating task"
 
-def update_task(task_id, title, description):
+
+def update_task(task_id, title, description, priority=None):
     """Update an existing task.
-    
+
     Args:
         task_id (int): Task ID
         title (str): New task title
         description (str): New task description
-        
+        priority (str or None): New priority; None keeps the current value
+
     Returns:
         tuple: (success: bool, message: str)
     """
     try:
         conn = get_db_connection()
         try:
-            conn.execute(
-                "UPDATE tasks SET title = ?, description = ? WHERE id = ?",
-                (title, description, task_id)
-            )
+            if priority is None:
+                conn.execute(
+                    "UPDATE tasks SET title = ?, description = ? WHERE id = ?",
+                    (title, description, task_id)
+                )
+            else:
+                conn.execute(
+                    "UPDATE tasks SET title = ?, description = ?, priority = ? WHERE id = ?",
+                    (title, description, priority, task_id)
+                )
             conn.commit()
             logger.info(f"Task updated: ID={task_id}, Title={title[:30]}...")
             return True, "Task updated successfully"
@@ -450,8 +487,17 @@ def index():
             flash(error_msg, "error")
             return redirect(url_for("index"))
 
+        # Validate priority (defaults to Medium when not supplied)
+        priority = request.form.get("priority", DEFAULT_PRIORITY).strip()
+        is_valid, error_msg = validate_priority(priority)
+        if not is_valid:
+            logger.warning(f"Invalid priority submission: {error_msg}")
+            flash(error_msg, "error")
+            return redirect(url_for("index"))
+
         # Create task
-        success, task_id, message = create_task(title, description)
+        success, task_id, message = create_task(title, description, priority)
+
         if success:
             flash("Task added successfully!", "success")
         else:
@@ -502,8 +548,17 @@ def edit_task(task_id):
             flash(error_msg, "error")
             return render_template("edit.html", task=task_to_dict(task))
 
+        # Validate priority
+        priority = request.form.get("priority", DEFAULT_PRIORITY).strip()
+        is_valid, error_msg = validate_priority(priority)
+        if not is_valid:
+            logger.warning(f"Invalid priority update attempt: {error_msg}")
+            flash(error_msg, "error")
+            return render_template("edit.html", task=task_to_dict(task))
+
         # Update task
-        success, message = update_task(task_id, title, description)
+        success, message = update_task(task_id, title, description, priority)
+
         if success:
             flash("Task updated successfully!", "success")
             return redirect(url_for("index"))
@@ -569,8 +624,21 @@ def api_create_task():
     if not is_valid:
         return error_response(error_msg, 400, "INVALID_DESCRIPTION")
     
+    # Priority: optional, defaults to Medium
+    raw_priority = data.get("priority", DEFAULT_PRIORITY)
+    priority, type_error = _as_string(raw_priority)
+    if type_error:
+        return error_response("Field 'priority' must be a string", 400, "INVALID_PRIORITY")
+    priority = priority.strip()
+
+    # Validate priority
+    is_valid, error_msg = validate_priority(priority)
+    if not is_valid:
+        return error_response(error_msg, 400, "INVALID_PRIORITY")
+
     # Create task
-    success, task_id, message = create_task(title, description)
+    success, task_id, message = create_task(title, description, priority)
+
     if success:
         task = get_task_by_id(task_id)
         return success_response(task_to_dict(task), message, 201)
@@ -622,8 +690,21 @@ def api_update_task(task_id):
     if not is_valid:
         return error_response(error_msg, 400, "INVALID_DESCRIPTION")
     
+    # Priority: optional, keeps the current value when omitted
+    raw_priority = data.get("priority", task["priority"])
+    priority, type_error = _as_string(raw_priority)
+    if type_error:
+        return error_response("Field 'priority' must be a string", 400, "INVALID_PRIORITY")
+    priority = priority.strip()
+
+    # Validate priority
+    is_valid, error_msg = validate_priority(priority)
+    if not is_valid:
+        return error_response(error_msg, 400, "INVALID_PRIORITY")
+
     # Update task
-    success, message = update_task(task_id, title, description)
+    success, message = update_task(task_id, title, description, priority)
+
     if success:
         updated_task = get_task_by_id(task_id)
         return success_response(task_to_dict(updated_task), message)
