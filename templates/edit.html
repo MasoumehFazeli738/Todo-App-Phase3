@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Task - Todo App{% endblock %}
+
+{% block content %}
+<h1>✏️ Edit Task</h1>
+
+<section>
+    <form method="POST" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        
+        <div class="form-group">
+            <label for="title">Task Title *</label>
+            <input 
+                type="text" 
+                id="title"
+                name="title" 
+                value="{{ task.title }}"
+                placeholder="Enter task title (3-100 characters)"
+                maxlength="100"
+                required
+                aria-label="Task title (3-100 characters)"
+                aria-required="true"
+                aria-describedby="title-counter title-hint">
+            <div id="title-counter" class="char-counter">0/100</div>
+            <div id="title-hint" class="validation-hint">
+                Minimum 3 characters required
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="description">Task Description</label>
+            <textarea 
+                id="description"
+                name="description" 
+                placeholder="Enter task description (optional, max 500 characters)"
+                maxlength="500"
+                aria-label="Task description (optional, max 500 characters)"
+                aria-describedby="description-counter description-hint">{{ task.description or '' }}</textarea>
+            <div id="description-counter" class="char-counter">0/500</div>
+            <div id="description-hint" class="validation-hint">
+                Optional field, up to 500 characters
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>Task Status</label>
+            <div class="task-status {% if task.status == 'Completed' %}completed{% else %}pending{% endif %}">
+                {% if task.status == 'Completed' %}
+                    ✓ Completed
+                {% else %}
+                    ⏳ Pending
+                {% endif %}
+            </div>
+            <div class="validation-hint">
+                Use the toggle button on the main page to change status
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>Created</label>
+            <div class="validation-hint">
+                📅 {{ task.created_at }}
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">💾 Save Changes</button>
+        <a href="{{ url_for('index') }}" class="btn btn-secondary">❌ Cancel</a>
+    </form>
+</section>
+{% endblock %}
