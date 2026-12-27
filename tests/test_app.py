@@ -458,3 +458,25 @@ class TestDatabase:
     def test_toggle_missing_task_returns_false(self, app_module):
         ok, new_status, msg = app_module.toggle_task_status(99999)
         assert (ok, new_status) == (False, None) and "not found" in msg.lower()
+        # ===========================================================
+# 8. Task priority (Phase 3 change request, Issue #1)
+# ===========================================================
+class TestPriority:
+    def test_default_priority_is_medium(self, client, app_module):
+        r = client.post("/api/tasks", json={"title": "Priority default"})
+        assert r.status_code == 201
+        body = r.get_json()
+        assert body["success"] is True
+        assert body["data"]["priority"] == "Medium"
+        task_id = body["data"]["id"]
+        assert app_module.get_task_by_id(task_id)["priority"] == "Medium"
+
+    def test_invalid_priority_is_rejected(self, client):
+        r = client.post("/api/tasks", json={
+            "title": "Bad priority", "priority": "Urgent"
+        })
+        assert r.status_code == 400
+        body = r.get_json()
+        assert body["success"] is False
+        assert body["error_code"] == "INVALID_PRIORITY"
+

@@ -331,6 +331,31 @@ button[type="submit"]:hover {
     color: #155724;
 }
 
+.task-priority {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-top: 5px;
+    margin-left: 6px;
+}
+
+.task-priority.low {
+    background-color: #d4edda;
+    color: #155724;
+}
+
+.task-priority.medium {
+    background-color: #fff3cd;
+    color: #856404;
+}
+
+.task-priority.high {
+    background-color: #f8d7da;
+    color: #721c24;
+}
+
 .task-description {
     color: #666;
     font-size: 14px;

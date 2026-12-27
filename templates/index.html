@@ -44,9 +44,22 @@
             </div>
         </div>
 
+                <div class="form-group">
+            <label for="priority">Task Priority</label>
+            <select id="priority" name="priority" aria-label="Task priority">
+                <option value="Low">🟢 Low</option>
+                <option value="Medium" selected>🟡 Medium</option>
+                <option value="High">🔴 High</option>
+            </select>
+            <div class="validation-hint">
+                Default priority is Medium
+            </div>
+        </div>
+
         <button type="submit" class="btn btn-primary">
             ➕ Add Task
         </button>
+
     </form>
 </section>
 
@@ -65,14 +78,18 @@
                     <div class="task-header">
                         <div class="task-info">
                             <h3 class="task-title">{{ task.title }}</h3>
-                            <span class="task-status {% if task.status == 'Completed' %}completed{% else %}pending{% endif %}">
+                                                        <span class="task-status {% if task.status == 'Completed' %} completed{% else %}pending{% endif %}">
                                 {% if task.status == 'Completed' %}
                                     ✓ Completed
                                 {% else %}
                                     ⏳ Pending
                                 {% endif %}
                             </span>
+                            <span class="task-priority {{ task.priority|lower }}">
+                                ⚑ {{ task.priority }}
+                            </span>
                         </div>
+
                     </div>
 
                     {% if task.description %}
